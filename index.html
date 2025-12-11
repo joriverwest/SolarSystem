@@ -24,13 +24,38 @@
             text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
         }
         p { font-size: 0.9rem; margin-top: 5px; color: rgba(255, 255, 255, 0.8); }
+        
+        /* ボタンのデザイン */
+        button {
+            pointer-events: auto;
+            margin-top: 15px;
+            background: rgba(0, 191, 255, 0.2);
+            border: 1px solid rgba(0, 191, 255, 0.5);
+            color: white;
+            padding: 8px 16px;
+            font-family: inherit;
+            cursor: pointer;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            transition: all 0.3s;
+            backdrop-filter: blur(5px);
+        }
+        button:hover {
+            background: rgba(0, 191, 255, 0.4);
+            box-shadow: 0 0 15px rgba(0, 191, 255, 0.5);
+        }
+        #currentMode {
+            font-weight: bold;
+            color: #00bfff;
+        }
     </style>
 </head>
 <body>
 
     <div id="ui">
         <h1>Bright Solar System</h1>
-        <p>High Visibility Mode</p>
+        <p>Mode: <span id="currentMode">Heliocentric (Sun-Centered)</span></p>
+        <button id="toggleBtn">Switch to Geocentric</button>
     </div>
 
     <script type="importmap">
@@ -46,7 +71,10 @@
         import * as THREE from 'three';
         import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-        // --- テクスチャ生成 (色味を少し明るく調整) ---
+        // --- 設定 ---
+        let isGeocentric = false; // 天動説モードフラグ
+
+        // --- テクスチャ生成 ---
         function createTexture(type, primaryColor, secondaryColor) {
             const size = 512;
             const canvas = document.createElement('canvas');
@@ -69,7 +97,7 @@
                 addNoise(ctx, size, 0.05);
 
             } else if (type === 'terrestrial') {
-                addNoise(ctx, size, 0.2); // ノイズを少し減らして明るさを保つ
+                addNoise(ctx, size, 0.2); 
                 for (let i = 0; i < 20; i++) {
                     const x = Math.random() * size;
                     const y = Math.random() * size;
@@ -83,10 +111,10 @@
                 ctx.globalAlpha = 1.0;
 
             } else if (type === 'earth') {
-                ctx.fillStyle = "#2255aa"; // 海を少し明るく
+                ctx.fillStyle = "#2255aa"; 
                 ctx.fillRect(0, 0, size, size);
                 
-                ctx.fillStyle = "#3cb371"; // 緑を明るく
+                ctx.fillStyle = "#3cb371"; 
                 for (let i = 0; i < 15; i++) {
                     const x = Math.random() * size;
                     const y = Math.random() * size;
@@ -104,24 +132,21 @@
                 ctx.globalAlpha = 1.0;
 
             } else if (type === 'sun') {
-                // メラメラした赤っぽい太陽
                 const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-                gradient.addColorStop(0, "#ffdd00"); // 中心は明るい黄色
-                gradient.addColorStop(0.4, "#ff5500"); // 中間はオレンジっぽい赤
-                gradient.addColorStop(1, "#cc0000"); // 外側は濃い赤
+                gradient.addColorStop(0, "#ffdd00");
+                gradient.addColorStop(0.4, "#ff5500");
+                gradient.addColorStop(1, "#cc0000");
                 ctx.fillStyle = gradient;
                 ctx.fillRect(0, 0, size, size);
 
-                addNoise(ctx, size, 0.3); // ノイズを少し強めに
+                addNoise(ctx, size, 0.3);
 
-                // メラメラしたフレア
                 ctx.globalAlpha = 0.5;
                 for (let i = 0; i < 50; i++) {
                     const x = Math.random() * size;
                     const y = Math.random() * size;
                     const r = Math.random() * 60 + 20;
                     ctx.beginPath();
-                    // 色をランダムに変えて動きを出す
                     const flareColor = Math.random() > 0.5 ? "#ffaa00" : "#ff2200";
                     ctx.fillStyle = flareColor;
                     ctx.arc(x, y, r, 0, Math.PI * 2);
@@ -146,49 +171,49 @@
 
         // --- シーン ---
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(0x050510); // 完全な黒より少し明るい紺黒
+        scene.background = new THREE.Color(0x050510);
 
-        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3000);
-        camera.position.set(0, 90, 200);
+        // ★宇宙全体を動かすためのコンテナ（天動説モード用）
+        const universe = new THREE.Group();
+        scene.add(universe);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 4000);
+        camera.position.set(0, 100, 220);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true });
         renderer.setSize(window.innerWidth, window.innerHeight);
         renderer.setPixelRatio(window.devicePixelRatio);
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        
-        // ★明るさ調整のキモ：トーンマッピング設定
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.3; // 露出を上げて全体を明るく
+        renderer.toneMappingExposure = 1.3;
         
         document.body.appendChild(renderer.domElement);
 
         const controls = new OrbitControls(camera, renderer.domElement);
         controls.enableDamping = true;
 
-        // --- ライト設定（大幅強化） ---
-        
-        // 1. 太陽光（メイン）
-        const sunLight = new THREE.PointLight(0xffffff, 3.5, 1000); // 強度アップ
+        // --- ライト設定 ---
+        // 太陽光は太陽と一緒に動く必要があるので universe に追加
+        const sunLight = new THREE.PointLight(0xffffff, 3.5, 1000);
         sunLight.position.set(0, 0, 0);
         sunLight.castShadow = true;
         sunLight.shadow.bias = -0.0001;
-        scene.add(sunLight);
+        universe.add(sunLight); // scene.add -> universe.add
 
-        // 2. 環境光（ベース輝度）
-        // ここを上げることで「影の部分」も明るく見えるようになります
-        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6); // 0.15 -> 0.6 に変更
-        scene.add(ambientLight);
+        // 環境光は全体的なものなので scene でも universe でも良いが、今回は universe に
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        universe.add(ambientLight); // scene.add -> universe.add
 
         // --- データ定義 ---
         const planetsData = [
-            { name: "Mercury", size: 1.5, distance: 20, speed: 0.04, type: 'terrestrial', color1: '#bfbfbf', color2: '#777777' }, // より明るいグレー
+            { name: "Mercury", size: 1.5, distance: 20, speed: 0.04, type: 'terrestrial', color1: '#bfbfbf', color2: '#777777' },
             { name: "Venus", size: 2.2, distance: 30, speed: 0.03, type: 'gas', color1: '#f0d080', color2: '#e4b050' }, 
             { 
                 name: "Earth", size: 2.4, distance: 42, speed: 0.02, type: 'earth', color1: null, color2: null,
-                moons: [{ name: "Moon", size: 0.6, distance: 4, speed: 0.05, color: 0xdddddd }] // 明るい白
+                moons: [{ name: "Moon", size: 0.6, distance: 4, speed: 0.05, color: 0xdddddd }]
             },
-            { name: "Mars", size: 1.8, distance: 54, speed: 0.018, type: 'terrestrial', color1: '#ff6633', color2: '#b22222' }, // 赤を鮮やかに
+            { name: "Mars", size: 1.8, distance: 54, speed: 0.018, type: 'terrestrial', color1: '#ff6633', color2: '#b22222' },
             { 
                 name: "Jupiter", size: 6.5, distance: 80, speed: 0.008, type: 'gas', color1: '#e6c393', color2: '#bfa080',
                 moons: [
@@ -204,16 +229,17 @@
         ];
 
         const planets = [];
+        const orbitLines = []; // 軌道線の表示切り替え用に配列化
+        let earthObject = null; // 地球オブジェクトへの参照
 
         // --- 太陽 ---
         const sunTex = createTexture('sun');
         const sunGeo = new THREE.SphereGeometry(9, 64, 64);
         const sunMat = new THREE.MeshBasicMaterial({ map: sunTex }); 
         const sun = new THREE.Mesh(sunGeo, sunMat);
-        scene.add(sun);
+        universe.add(sun); // scene.add -> universe.add
         
         const glowGeo = new THREE.SphereGeometry(10, 32, 32);
-        // グローの色を赤っぽく変更
         const glowMat = new THREE.MeshBasicMaterial({ color: 0xff4500, transparent: true, opacity: 0.4, side: THREE.BackSide });
         const glow = new THREE.Mesh(glowGeo, glowMat);
         sun.add(glow);
@@ -221,29 +247,35 @@
         // --- 惑星生成 ---
         planetsData.forEach(data => {
             const systemGroup = new THREE.Group();
-            scene.add(systemGroup);
+            universe.add(systemGroup); // scene.add -> universe.add
 
-            // 軌道線（少し見やすく）
+            // 軌道線
             const orbitCurve = new THREE.EllipseCurve(0, 0, data.distance, data.distance, 0, 2 * Math.PI);
             const orbitPoints = orbitCurve.getPoints(128);
             const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
             const orbitMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15 });
             const orbitLine = new THREE.Line(orbitGeo, orbitMat);
             orbitLine.rotation.x = -Math.PI / 2;
-            scene.add(orbitLine);
+            universe.add(orbitLine); // scene.add -> universe.add
+            orbitLines.push(orbitLine); // 管理配列に追加
 
             const texture = createTexture(data.type, data.color1, data.color2);
 
             const geo = new THREE.SphereGeometry(data.size, 64, 64);
             const mat = new THREE.MeshStandardMaterial({ 
                 map: texture,
-                roughness: 0.6, // 少しツヤを出して光を反射しやすく
+                roughness: 0.6,
                 metalness: 0.1
             });
             const mesh = new THREE.Mesh(geo, mat);
             mesh.castShadow = true;
             mesh.receiveShadow = true;
             systemGroup.add(mesh);
+
+            // 地球オブジェクトの保存
+            if (data.name === "Earth") {
+                earthObject = { group: systemGroup, mesh: mesh, distance: data.distance, angle: Math.random() * Math.PI * 2 };
+            }
 
             if (data.ring) {
                 const ringGeo = new THREE.RingGeometry(data.size * 1.3, data.size * 2.2, 64);
@@ -255,7 +287,6 @@
                     opacity: 0.9 
                 });
                 
-                // UV Mapping
                 const pos = ringGeo.attributes.position;
                 const uv = ringGeo.attributes.uv;
                 for (let i = 0; i < pos.count; i++) {
@@ -277,7 +308,7 @@
             const moonsArr = [];
             if (data.moons) {
                 data.moons.forEach(moonData => {
-                    const moonTex = createTexture('terrestrial', '#ffffff', '#aaaaaa'); // 明るいテクスチャ
+                    const moonTex = createTexture('terrestrial', '#ffffff', '#aaaaaa');
                     
                     const moonGeo = new THREE.SphereGeometry(moonData.size, 32, 32);
                     const moonMat = new THREE.MeshStandardMaterial({ 
@@ -295,7 +326,7 @@
                     );
                     const mOrbitLine = new THREE.Line(mOrbitGeo, new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.1}));
                     mOrbitLine.rotation.x = -Math.PI / 2;
-                    systemGroup.add(mOrbitLine);
+                    systemGroup.add(mOrbitLine); // 親は惑星のグループ
 
                     systemGroup.add(moonMesh);
 
@@ -308,14 +339,21 @@
                 });
             }
 
-            planets.push({
+            // 登録
+            // 地球の場合も同じロジックで動かすが、earthObjectは後で位置参照に使う
+            const planetObj = {
                 group: systemGroup,
                 mesh: mesh,
                 distance: data.distance,
                 speed: data.speed,
                 angle: Math.random() * Math.PI * 2,
-                moons: moonsArr
-            });
+                moons: moonsArr,
+                name: data.name
+            };
+            planets.push(planetObj);
+            
+            // さきほど確保した earthObject の参照を更新（同じオブジェクトを指すように）
+            if (data.name === "Earth") earthObject = planetObj;
         });
 
         // --- 星空 ---
@@ -329,16 +367,43 @@
             starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
             const starMat = new THREE.PointsMaterial({size: 0.9, color: 0xffffff, transparent: true, opacity: 0.8});
             const stars = new THREE.Points(starGeo, starMat);
-            scene.add(stars);
+            universe.add(stars); // scene.add -> universe.add
         }
         createStars();
+
+        // --- 切り替えロジック ---
+        const toggleBtn = document.getElementById('toggleBtn');
+        const currentModeText = document.getElementById('currentMode');
+
+        toggleBtn.addEventListener('click', () => {
+            isGeocentric = !isGeocentric;
+            
+            if (isGeocentric) {
+                // 天動説モードへ
+                toggleBtn.textContent = "Switch to Heliocentric";
+                currentModeText.textContent = "Geocentric (Earth-Centered)";
+                // 地動説用の軌道線を隠す
+                orbitLines.forEach(line => line.visible = false);
+            } else {
+                // 地動説モードへ
+                toggleBtn.textContent = "Switch to Geocentric";
+                currentModeText.textContent = "Heliocentric (Sun-Centered)";
+                // 地動説用の軌道線を表示
+                orbitLines.forEach(line => line.visible = true);
+                
+                // 宇宙の位置をリセット
+                universe.position.set(0, 0, 0);
+            }
+        });
 
         // --- アニメーション ---
         function animate() {
             requestAnimationFrame(animate);
 
+            // 1. 太陽自転
             sun.rotation.y += 0.001;
 
+            // 2. 惑星の位置更新（常に太陽中心の地動説座標を計算）
             planets.forEach(p => {
                 p.angle += p.speed;
                 p.group.position.x = Math.cos(p.angle) * p.distance;
@@ -355,6 +420,17 @@
                     });
                 }
             });
+
+            // 3. 視点（宇宙の位置）の調整
+            if (isGeocentric && earthObject) {
+                // 地球の現在の座標（太陽中心）
+                const ex = earthObject.group.position.x;
+                const ez = earthObject.group.position.z;
+
+                // 宇宙全体を地球の位置分だけ逆にずらす
+                // これにより、地球が原点(0,0,0)に来る
+                universe.position.set(-ex, 0, -ez);
+            }
 
             controls.update();
             renderer.render(scene, camera);
