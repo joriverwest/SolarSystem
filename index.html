@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bright & Realistic Solar System</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: 'Segoe UI', sans-serif; }
+        canvas { display: block; }
+        
+        #ui {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: rgba(255, 255, 255, 1);
+            pointer-events: none;
+            z-index: 10;
+        }
+        h1 {
+            font-size: 1.5rem;
+            margin: 0;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            text-shadow: 0 0 10px rgba(255, 255, 255, 0.5);
+        }
+        p { font-size: 0.9rem; margin-top: 5px; color: rgba(255, 255, 255, 0.8); }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1>Bright Solar System</h1>
+        <p>High Visibility Mode</p>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- テクスチャ生成 (色味を少し明るく調整) ---
+        function createTexture(type, primaryColor, secondaryColor) {
+            const size = 512;
+            const canvas = document.createElement('canvas');
+            canvas.width = size;
+            canvas.height = size;
+            const ctx = canvas.getContext('2d');
+            
+            ctx.fillStyle = primaryColor;
+            ctx.fillRect(0, 0, size, size);
+
+            if (type === 'gas') {
+                const gradient = ctx.createLinearGradient(0, 0, 0, size);
+                for(let i=0; i<=10; i++) {
+                    const offset = i / 10;
+                    const color = i % 2 === 0 ? primaryColor : secondaryColor;
+                    gradient.addColorStop(Math.min(1, Math.max(0, offset + (Math.random()*0.1 - 0.05))), color);
+                }
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, size, size);
+                addNoise(ctx, size, 0.05);
+
+            } else if (type === 'terrestrial') {
+                addNoise(ctx, size, 0.2); // ノイズを少し減らして明るさを保つ
+                for (let i = 0; i < 20; i++) {
+                    const x = Math.random() * size;
+                    const y = Math.random() * size;
+                    const r = Math.random() * 50 + 10;
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fillStyle = secondaryColor;
+                    ctx.globalAlpha = 0.3;
+                    ctx.fill();
+                }
+                ctx.globalAlpha = 1.0;
+
+            } else if (type === 'earth') {
+                ctx.fillStyle = "#2255aa"; // 海を少し明るく
+                ctx.fillRect(0, 0, size, size);
+                
+                ctx.fillStyle = "#3cb371"; // 緑を明るく
+                for (let i = 0; i < 15; i++) {
+                    const x = Math.random() * size;
+                    const y = Math.random() * size;
+                    const r = Math.random() * 80 + 20;
+                    ctx.beginPath();
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                ctx.fillStyle = "#ffffff";
+                ctx.globalAlpha = 0.5;
+                for (let i = 0; i < 6; i++) {
+                   const y = Math.random() * size;
+                   ctx.fillRect(0, y, size, Math.random() * 40 + 10); 
+                }
+                ctx.globalAlpha = 1.0;
+
+            } else if (type === 'sun') {
+                // メラメラした赤っぽい太陽
+                const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+                gradient.addColorStop(0, "#ffdd00"); // 中心は明るい黄色
+                gradient.addColorStop(0.4, "#ff5500"); // 中間はオレンジっぽい赤
+                gradient.addColorStop(1, "#cc0000"); // 外側は濃い赤
+                ctx.fillStyle = gradient;
+                ctx.fillRect(0, 0, size, size);
+
+                addNoise(ctx, size, 0.3); // ノイズを少し強めに
+
+                // メラメラしたフレア
+                ctx.globalAlpha = 0.5;
+                for (let i = 0; i < 50; i++) {
+                    const x = Math.random() * size;
+                    const y = Math.random() * size;
+                    const r = Math.random() * 60 + 20;
+                    ctx.beginPath();
+                    // 色をランダムに変えて動きを出す
+                    const flareColor = Math.random() > 0.5 ? "#ffaa00" : "#ff2200";
+                    ctx.fillStyle = flareColor;
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            return new THREE.CanvasTexture(canvas);
+        }
+
+        function addNoise(ctx, size, intensity) {
+            const imageData = ctx.getImageData(0, 0, size, size);
+            const data = imageData.data;
+            for (let i = 0; i < data.length; i += 4) {
+                const noise = (Math.random() - 0.5) * intensity * 255;
+                data[i] += noise;
+                data[i+1] += noise;
+                data[i+2] += noise;
+            }
+            ctx.putImageData(imageData, 0, 0);
+        }
+
+        // --- シーン ---
+        const scene = new THREE.Scene();
+        scene.background = new THREE.Color(0x050510); // 完全な黒より少し明るい紺黒
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 3000);
+        camera.position.set(0, 90, 200);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.shadowMap.enabled = true;
+        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        
+        // ★明るさ調整のキモ：トーンマッピング設定
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.3; // 露出を上げて全体を明るく
+        
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+
+        // --- ライト設定（大幅強化） ---
+        
+        // 1. 太陽光（メイン）
+        const sunLight = new THREE.PointLight(0xffffff, 3.5, 1000); // 強度アップ
+        sunLight.position.set(0, 0, 0);
+        sunLight.castShadow = true;
+        sunLight.shadow.bias = -0.0001;
+        scene.add(sunLight);
+
+        // 2. 環境光（ベース輝度）
+        // ここを上げることで「影の部分」も明るく見えるようになります
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6); // 0.15 -> 0.6 に変更
+        scene.add(ambientLight);
+
+        // --- データ定義 ---
+        const planetsData = [
+            { name: "Mercury", size: 1.5, distance: 20, speed: 0.04, type: 'terrestrial', color1: '#bfbfbf', color2: '#777777' }, // より明るいグレー
+            { name: "Venus", size: 2.2, distance: 30, speed: 0.03, type: 'gas', color1: '#f0d080', color2: '#e4b050' }, 
+            { 
+                name: "Earth", size: 2.4, distance: 42, speed: 0.02, type: 'earth', color1: null, color2: null,
+                moons: [{ name: "Moon", size: 0.6, distance: 4, speed: 0.05, color: 0xdddddd }] // 明るい白
+            },
+            { name: "Mars", size: 1.8, distance: 54, speed: 0.018, type: 'terrestrial', color1: '#ff6633', color2: '#b22222' }, // 赤を鮮やかに
+            { 
+                name: "Jupiter", size: 6.5, distance: 80, speed: 0.008, type: 'gas', color1: '#e6c393', color2: '#bfa080',
+                moons: [
+                    { name: "Io", size: 0.8, distance: 9, speed: 0.04, color: 0xffffcc },
+                    { name: "Europa", size: 0.7, distance: 11, speed: 0.03, color: 0xffffff },
+                    { name: "Ganymede", size: 1.0, distance: 14, speed: 0.02, color: 0xcccccc },
+                    { name: "Callisto", size: 0.9, distance: 17, speed: 0.015, color: 0x888888 }
+                ]
+            },
+            { name: "Saturn", size: 5.5, distance: 110, speed: 0.006, type: 'gas', color1: '#fae06f', color2: '#d6b882', ring: true },
+            { name: "Uranus", size: 3.5, distance: 135, speed: 0.004, type: 'gas', color1: '#96e7f8', color2: '#50f0e0' },
+            { name: "Neptune", size: 3.3, distance: 155, speed: 0.003, type: 'gas', color1: '#5179f1', color2: '#2020a0' }
+        ];
+
+        const planets = [];
+
+        // --- 太陽 ---
+        const sunTex = createTexture('sun');
+        const sunGeo = new THREE.SphereGeometry(9, 64, 64);
+        const sunMat = new THREE.MeshBasicMaterial({ map: sunTex }); 
+        const sun = new THREE.Mesh(sunGeo, sunMat);
+        scene.add(sun);
+        
+        const glowGeo = new THREE.SphereGeometry(10, 32, 32);
+        // グローの色を赤っぽく変更
+        const glowMat = new THREE.MeshBasicMaterial({ color: 0xff4500, transparent: true, opacity: 0.4, side: THREE.BackSide });
+        const glow = new THREE.Mesh(glowGeo, glowMat);
+        sun.add(glow);
+
+        // --- 惑星生成 ---
+        planetsData.forEach(data => {
+            const systemGroup = new THREE.Group();
+            scene.add(systemGroup);
+
+            // 軌道線（少し見やすく）
+            const orbitCurve = new THREE.EllipseCurve(0, 0, data.distance, data.distance, 0, 2 * Math.PI);
+            const orbitPoints = orbitCurve.getPoints(128);
+            const orbitGeo = new THREE.BufferGeometry().setFromPoints(orbitPoints);
+            const orbitMat = new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.15 });
+            const orbitLine = new THREE.Line(orbitGeo, orbitMat);
+            orbitLine.rotation.x = -Math.PI / 2;
+            scene.add(orbitLine);
+
+            const texture = createTexture(data.type, data.color1, data.color2);
+
+            const geo = new THREE.SphereGeometry(data.size, 64, 64);
+            const mat = new THREE.MeshStandardMaterial({ 
+                map: texture,
+                roughness: 0.6, // 少しツヤを出して光を反射しやすく
+                metalness: 0.1
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.castShadow = true;
+            mesh.receiveShadow = true;
+            systemGroup.add(mesh);
+
+            if (data.ring) {
+                const ringGeo = new THREE.RingGeometry(data.size * 1.3, data.size * 2.2, 64);
+                const ringTex = createTexture('gas', '#d6b882', '#b09060');
+                const ringMat = new THREE.MeshStandardMaterial({ 
+                    map: ringTex,
+                    side: THREE.DoubleSide, 
+                    transparent: true, 
+                    opacity: 0.9 
+                });
+                
+                // UV Mapping
+                const pos = ringGeo.attributes.position;
+                const uv = ringGeo.attributes.uv;
+                for (let i = 0; i < pos.count; i++) {
+                    const x = pos.getX(i);
+                    const y = pos.getY(i);
+                    const d = Math.sqrt(x*x + y*y);
+                    const u = (Math.atan2(y, x) / Math.PI) * 0.5 + 0.5;
+                    const v = (d - data.size * 1.3) / (data.size * 2.2 - data.size * 1.3);
+                    uv.setXY(i, u, v);
+                }
+
+                const ring = new THREE.Mesh(ringGeo, ringMat);
+                ring.rotation.x = -Math.PI / 2;
+                ring.rotation.y = -Math.PI / 10;
+                mesh.add(ring);
+            }
+
+            // 衛星（月）
+            const moonsArr = [];
+            if (data.moons) {
+                data.moons.forEach(moonData => {
+                    const moonTex = createTexture('terrestrial', '#ffffff', '#aaaaaa'); // 明るいテクスチャ
+                    
+                    const moonGeo = new THREE.SphereGeometry(moonData.size, 32, 32);
+                    const moonMat = new THREE.MeshStandardMaterial({ 
+                        color: moonData.color,
+                        map: moonTex,
+                        roughness: 0.7
+                    });
+                    const moonMesh = new THREE.Mesh(moonGeo, moonMat);
+                    moonMesh.castShadow = true;
+                    moonMesh.receiveShadow = true;
+                    
+                    // 衛星の軌道線
+                    const mOrbitGeo = new THREE.BufferGeometry().setFromPoints(
+                        new THREE.EllipseCurve(0, 0, moonData.distance, moonData.distance, 0, 2 * Math.PI).getPoints(64)
+                    );
+                    const mOrbitLine = new THREE.Line(mOrbitGeo, new THREE.LineBasicMaterial({color: 0xffffff, transparent: true, opacity: 0.1}));
+                    mOrbitLine.rotation.x = -Math.PI / 2;
+                    systemGroup.add(mOrbitLine);
+
+                    systemGroup.add(moonMesh);
+
+                    moonsArr.push({
+                        mesh: moonMesh,
+                        distance: moonData.distance,
+                        speed: moonData.speed,
+                        angle: Math.random() * Math.PI * 2
+                    });
+                });
+            }
+
+            planets.push({
+                group: systemGroup,
+                mesh: mesh,
+                distance: data.distance,
+                speed: data.speed,
+                angle: Math.random() * Math.PI * 2,
+                moons: moonsArr
+            });
+        });
+
+        // --- 星空 ---
+        function createStars() {
+            const starGeo = new THREE.BufferGeometry();
+            const count = 4000;
+            const pos = new Float32Array(count * 3);
+            for(let i=0; i<count*3; i++) {
+                pos[i] = (Math.random() - 0.5) * 2000;
+            }
+            starGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const starMat = new THREE.PointsMaterial({size: 0.9, color: 0xffffff, transparent: true, opacity: 0.8});
+            const stars = new THREE.Points(starGeo, starMat);
+            scene.add(stars);
+        }
+        createStars();
+
+        // --- アニメーション ---
+        function animate() {
+            requestAnimationFrame(animate);
+
+            sun.rotation.y += 0.001;
+
+            planets.forEach(p => {
+                p.angle += p.speed;
+                p.group.position.x = Math.cos(p.angle) * p.distance;
+                p.group.position.z = Math.sin(p.angle) * p.distance;
+                
+                p.mesh.rotation.y += 0.01;
+
+                if (p.moons) {
+                    p.moons.forEach(m => {
+                        m.angle += m.speed;
+                        m.mesh.position.x = Math.cos(m.angle) * m.distance;
+                        m.mesh.position.z = Math.sin(m.angle) * m.distance;
+                        m.mesh.rotation.y += 0.02;
+                    });
+                }
+            });
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        animate();
+    </script>
+</body>
+</html>
